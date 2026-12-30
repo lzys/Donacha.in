@@ -251,6 +251,13 @@ function store() {
   $('storeMsg').hidden = storeOK;
 }
 $('storeMsg').hidden = storeOK;
+function put(s) {
+  const at = sessions.findIndex(x => x.session_id === s.session_id);
+  if (at < 0) sessions.push(s); else sessions[at] = s;
+  store();
+}
+// Keep up with the same page open in another tab, so neither overwrites the other's sessions.
+addEventListener('storage', e => { if (e.key === KEY) try { sessions = JSON.parse(e.newValue) || []; } catch (err) {} });
 const FIELDS = ['pid', 'group', 'input', 'mode', 'n', 'trials', 'dur', 'gap', 'dwell', 'look', 'auto', 'confirm', 'fb', 'style', 'flutter', 'volume'];
 function savePrefs() {
   const o = {};
@@ -459,9 +466,7 @@ async function submit(skipped) {
       reaction_time_ms: rt, replay_count: T.replays, paused_ms: Math.round(T.paused)
     });
     // Saved after every answer, so nothing is lost if the page closes.
-    const at = sessions.findIndex(s => s.session_id === T.session.session_id);
-    if (at < 0) sessions.push(T.session); else sessions[at] = T.session;
-    store();
+    put(T.session);
   }
   marks(); $('play').disabled = true;
   $('fill').style.width = 100 * (T.i + 1) / T.plan.length + '%';
@@ -573,7 +578,7 @@ function results(s) {
   <div class="row"><button class="go" id="rCompare">Compare sessions</button><button id="rCsv">Export CSV</button><button id="rJson">Export JSON</button><button id="rNew">New session</button></div>`;
   $('comfort').onclick = e => {
     const c = e.target.dataset.c; if (!c) return;
-    s.comfort_rating = s.comfort_rating === c ? null : c; store();
+    s.comfort_rating = s.comfort_rating === c ? null : c; put(s);
     for (const b of $('comfort').children) b.setAttribute('aria-pressed', b.dataset.c === s.comfort_rating);
   };
   $('rCompare').onclick = () => compare(s.test_mode, kindOf(s)); $('rNew').onclick = () => show('setup');
@@ -630,7 +635,7 @@ $('compare').addEventListener('click', e => {
   const o = e.target.dataset.open, d = e.target.dataset.del, s = sessions.find(x => x.session_id === (o || d));
   if (!s) return;
   if (o) results(s);
-  else ask(`Delete this session by ${s.participant_id}? This cannot be undone.`, () => { sessions = sessions.filter(x => x !== s); store(); compare(s.test_mode, kindOf(s)); });
+  else ask(`Delete this session by ${s.participant_id}? This cannot be undone.`, () => { sessions = sessions.filter(x => x.session_id !== s.session_id); store(); compare(s.test_mode, kindOf(s)); });
 });
 $('toCompare').onclick = () => compare($('mode').value);
 function ask(text, yes) {
