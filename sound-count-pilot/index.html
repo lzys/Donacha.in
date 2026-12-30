@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Listening together</title>
-<meta name="claude:search" content="A calm listening activity for families. Each person learns two to six gentle tones shown as large numbered colored cards, then hears one, two or three tones at once and says how many, or which ones. Scores are kept in the browser, compared between groups, and exported as CSV or JSON. Soft dark or light look, large buttons. Also known as an auditory discrimination or sound counting experiment.">
+<meta name="claude:search" content="A calm listening activity for families. Each person learns two to six gentle tones, in a softer or clearer style, shown as large numbered colored cards, then hears one, two or three at once and says how many, or which ones. Scores are kept in the browser, compared between groups, and exported as CSV or JSON. Soft dark or light look, large buttons. Also known as an auditory discrimination or sound counting experiment.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{color-scheme:dark;--bg:#17282b;--panel:#20363a;--line:#6f8c8d;--soft:#38545a;--ink:#f3efe6;--dim:#bccbc8;--go:#a5dccf;--goink:#10211f;--rett:#e9b5c4;--warn:#f0c9a0}
@@ -43,6 +43,7 @@ details>div{padding:8px 0 18px}
 .counts{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:clamp(12px,3vw,28px);margin:26px 0}
 .count{min-height:clamp(150px,30vw,250px);font-size:clamp(64px,13vw,110px);font-weight:600;border-radius:30px;border-width:3px}
 .count[aria-pressed=true]{background:var(--go);color:var(--goink);border-color:var(--go)}
+#comfort [aria-pressed=true]{background:var(--go);color:var(--goink);border-color:var(--go)}
 [data-dwell]{overflow:hidden}
 .dwelling::before{content:"";position:absolute;inset:auto 0 0 0;height:10px;background:currentColor;transform-origin:left;animation:fill var(--dwell) linear both}
 .count,.dw{position:relative}
@@ -89,7 +90,8 @@ textarea{width:100%;height:200px;font:13px/1.4 ui-monospace,monospace;background
     <label><span>Group</span><select id="group"><option value="Control">Control (Family)</option><option value="Rett">Rett Participant</option></select></label>
     <label><span>How will answers be given?</span><select id="input"><option value="facilitator">A helper enters the answer</option><option value="touch">Touching or pointing at the screen</option><option value="gaze">Eye-tracker or pointer: rest on an answer</option></select><small>A helper can always step in, whichever you choose.</small></label>
     <label><span>Activity</span><select id="mode"><option value="count">How many sounds are playing?</option><option value="identify">Which sounds are playing?</option></select></label>
-    <label><span>Sounds to learn</span><select id="n"><option>2<option>3<option>4<option selected>5<option>6</select></label>
+    <label><span>Sounds to learn</span><select id="n"><option>2<option>3<option selected>4<option>5<option>6</select><small id="nHint"></small></label>
+    <label><span>Sound style</span><select id="style"><option value="soft">Softer</option><option value="clear">Clear</option></select><small id="styleHint"></small></label>
     <label><span>Number of questions</span><input type="number" id="trials" min="6" max="30" value="12"><small>From 6 to 30.</small></label>
   </div>
   <details><summary>Comfort, timing and more options</summary><div>
@@ -103,7 +105,8 @@ textarea{width:100%;height:200px;font:13px/1.4 ui-monospace,monospace;background
     <label class="check"><input type="checkbox" id="confirm" checked><span>Ask to confirm each answer<small>Protects against accidental touches. Always on for "Which sounds".</small></span></label>
     <label class="check"><input type="checkbox" id="fb"><span>Show gentle feedback during the test<small>Leave off for a fair comparison. Practice rounds always show it.</small></span></label>
     <details><summary>For later brain-signal research</summary><div>
-      <label class="check"><input type="checkbox" id="am"><span>ASSR-style modulation (AM)<small>Makes each sound flutter at its own rate (31 to 61 times a second). It changes how the sounds feel, so don't mix these sessions with ordinary ones.</small></span></label>
+      <label style="display:block;max-width:360px"><b>Flutter (ASSR-style modulation, AM)</b><select id="flutter"><option value="0">Off: smooth, steady sounds</option><option value="50">Gentle flutter</option><option value="100">Full flutter</option></select></label>
+      <p class="dim" style="margin-top:10px">The planned EEG step needs sounds that flutter 31 to 61 times a second. This lets you find out how much flutter is comfortable, and whether the sounds can still be told apart. Try steady sounds first, then gentle. If the listener has seizures or is very sensitive to sound, ask their doctor before using flutter, and stop at any sign of discomfort.</p>
     </div></details>
   </div></details>
   <p id="setupMsg" class="warn" role="alert"></p>
@@ -153,9 +156,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
    Every pair is at least 1.27 apart and more than 5% away from 2:1, 3:2, 4:3, 3:1, 4:1 and 5:2.
    Six tones cannot fully meet that inside 220-1250 Hz: this set, the best found by search, keeps 4.7%. */
 const SETS = {
-  2: [317, 729], 3: [225, 517, 1188], 4: [317, 517, 729, 1188],
-  5: [225, 317, 517, 729, 1188], 6: [222, 314, 399, 507, 709, 1116]
+  clear: {2: [317, 729], 3: [225, 517, 1188], 4: [317, 517, 729, 1188], 5: [225, 317, 517, 729, 1188], 6: [222, 314, 399, 507, 709, 1116]},
+  // Lower top pitch. Four soft tones are spaced like four clear ones (closest pair 1.42 against 1.41),
+  // so that pair of settings is the fair comparison. Five soft tones have to sit closer (1.27, and 4.7% from simple ratios).
+  soft: {2: [322, 758], 3: [222, 420, 796], 4: [226, 322, 532, 758], 5: [222, 314, 399, 507, 709], 6: [222, 314, 399, 507, 709, 1116]}
 };
+const FADES = {clear: 0.07, soft: 0.3}; // seconds
+const fadeFor = (style, sec) => Math.min(FADES[style], sec * 0.4);
 const AM_RATES = [31, 37, 43, 49, 55, 61];
 const COLORS = ['#E69F00', '#56B4E9', '#1FAE85', '#F0E442', '#E8743B', '#D88DB5']; // based on the Okabe-Ito colorblind-safe set
 const FADE = 0.07, BASE = 0.16, ROVE_DB = 2.5;
@@ -193,15 +200,15 @@ function stopSound() {
   c.oscs.forEach(o => { try { o.stop(t + FADE + 0.01); } catch (e) {} });
 }
 // Plays tones together. Returns the onset on the performance.now() clock.
-async function playTones(freqs, idx, sec, roveDb, am) {
+async function playTones(freqs, idx, sec, roveDb, depth, fade) {
   await unlock();
   const wait = current && ctx.currentTime < current.end ? FADE + 0.05 : 0.04;
   stopSound();
   const t0 = ctx.currentTime + wait, end = t0 + sec;
   const env = ctx.createGain(), kill = ctx.createGain(), oscs = [];
   env.gain.value = 0;
-  env.gain.setValueCurveAtTime(RISE, t0, FADE);
-  env.gain.setValueCurveAtTime(FALL, end - FADE, FADE);
+  env.gain.setValueCurveAtTime(RISE, t0, fade);
+  env.gain.setValueCurveAtTime(FALL, end - fade, fade);
   env.connect(kill).connect(ctx.input);
   const amp = BASE / Math.sqrt(idx.length) * Math.pow(10, roveDb / 20);
   idx.forEach(i => {
@@ -209,9 +216,9 @@ async function playTones(freqs, idx, sec, roveDb, am) {
     o.frequency.value = freqs[i];
     g.gain.value = amp * toneGain(freqs[i]);
     o.connect(g);
-    if (am) {
+    if (depth) { // the peak stays the same, so flutter never makes a sound louder
       const m = ctx.createGain(), lfo = ctx.createOscillator(), d = ctx.createGain();
-      m.gain.value = 0.5; d.gain.value = 0.5; lfo.frequency.value = AM_RATES[i];
+      m.gain.value = 1 - depth / 200; d.gain.value = depth / 200; lfo.frequency.value = AM_RATES[i];
       lfo.connect(d).connect(m.gain); g.connect(m).connect(env); oscs.push(lfo);
     } else g.connect(env);
     oscs.push(o);
@@ -244,7 +251,7 @@ function store() {
   $('storeMsg').hidden = storeOK;
 }
 $('storeMsg').hidden = storeOK;
-const FIELDS = ['pid', 'group', 'input', 'mode', 'n', 'trials', 'dur', 'gap', 'dwell', 'look', 'auto', 'confirm', 'fb', 'am', 'volume'];
+const FIELDS = ['pid', 'group', 'input', 'mode', 'n', 'trials', 'dur', 'gap', 'dwell', 'look', 'auto', 'confirm', 'fb', 'style', 'flutter', 'volume'];
 function savePrefs() {
   const o = {};
   FIELDS.forEach(f => o[f] = $(f).type === 'checkbox' ? $(f).checked : $(f).value);
@@ -265,6 +272,9 @@ function show(id) {
 function paint() {
   document.documentElement.dataset.look = $('look').value;
   $('dots').innerHTML = COLORS.slice(0, $('n').value).map(c => `<i style="background:${c}"></i>`).join('');
+  const soft = $('style').value === 'soft', n = +$('n').value;
+  $('styleHint').textContent = soft ? 'Sounds swell in slowly' + (n < 6 ? ', without the highest pitches.' : '.') : 'Quicker start and higher pitches.';
+  $('nHint').textContent = soft && n > 4 ? 'With 5 or 6, some softer sounds are close together and harder to tell apart. 4 is the fairest choice.' : '';
   $('confirm').disabled = $('mode').value === 'identify';
 }
 $('setup').addEventListener('input', () => { paint(); savePrefs(); });
@@ -279,10 +289,11 @@ $('toTrain').onclick = async () => {
   $('setupMsg').textContent = '';
   const n = +$('n').value;
   $('trials').value = Math.round(num('trials', 12));
-  cfg = {id, group: $('group').value, input: $('input').value, mode: $('mode').value, n, freqs: SETS[n],
+  cfg = {id, group: $('group').value, input: $('input').value, mode: $('mode').value, n, freqs: SETS[$('style').value][n],
     trials: +$('trials').value, dur: num('dur', 2), gap: num('gap', 3), dwell: num('dwell', 1.5),
-    auto: $('auto').checked, confirm: $('confirm').checked || $('mode').value === 'identify', fb: $('fb').checked, am: $('am').checked,
+    auto: $('auto').checked, confirm: $('confirm').checked || $('mode').value === 'identify', fb: $('fb').checked, style: $('style').value, flutter: +$('flutter').value,
     kmax: Math.min(3, n), plays: Array(n).fill(0)};
+  cfg.fade = fadeFor(cfg.style, cfg.dur);
   savePrefs();
   $('cards').innerHTML = cardHTML('Play sound');
   $('trainMsg').textContent = '';
@@ -293,7 +304,7 @@ const cardHTML = (label, pick) => cfg.freqs.map((f, i) => `<button class="card d
 function glow(i) { document.querySelectorAll('#cards .card').forEach((c, j) => c.classList.toggle('on', i === j)); }
 const SOUND_FAIL = "The sound couldn't start. Press the button again, and check the device's sound.";
 async function hear(i) {
-  try { await playTones(cfg.freqs, [i], cfg.dur, 0, cfg.am); }
+  try { await playTones(cfg.freqs, [i], cfg.dur, 0, cfg.flutter, cfg.fade); }
   catch (e) { $('trainMsg').textContent = SOUND_FAIL; return false; }
   cfg.plays[i]++; glow(i); return true;
 }
@@ -354,8 +365,9 @@ function begin(practice) {
   if (!practice) T.session = {
     session_id: 'S' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     timestamp: new Date().toISOString(), participant_id: cfg.id, group: cfg.group, test_mode: cfg.mode,
-    input_method: cfg.input, num_trained_sounds: cfg.n, trained_frequencies_hz: cfg.freqs, am_enabled: cfg.am,
-    am_rates_hz: cfg.am ? AM_RATES.slice(0, cfg.n) : [], planned_trials: plan.length, max_count: cfg.kmax,
+    input_method: cfg.input, num_trained_sounds: cfg.n, trained_frequencies_hz: cfg.freqs, am_enabled: cfg.flutter > 0,
+    sound_style: cfg.style, am_depth_percent: cfg.flutter, fade_ms: Math.round(cfg.fade * 1000), comfort_rating: null,
+    am_rates_hz: cfg.flutter ? AM_RATES.slice(0, cfg.n) : [], planned_trials: plan.length, max_count: cfg.kmax,
     stimulus_duration_s: cfg.dur, quiet_time_s: cfg.gap, auto_play: cfg.auto, confirm_required: cfg.confirm,
     dwell_s: cfg.input === 'gaze' ? cfg.dwell : null, feedback_shown: cfg.fb, master_volume_percent: +$('volume').value,
     training_plays_per_sound: cfg.plays.slice(), user_agent: navigator.userAgent, trials: []
@@ -400,7 +412,7 @@ async function present() {
   const test = T, t = T.plan[T.i], first = !T.onset, run = ++T.run;
   T.busy = true;
   let on;
-  try { on = await playTones(cfg.freqs, t.tones, cfg.dur, t.rove, cfg.am); }
+  try { on = await playTones(cfg.freqs, t.tones, cfg.dur, t.rove, cfg.flutter, cfg.fade); }
   catch (e) {
     if (T === test) { T.busy = false; $('status').textContent = SOUND_FAIL; $('play').disabled = false; }
     return;
@@ -536,6 +548,11 @@ const sounds = k => k === 1 ? '1 sound' : k + ' sounds';
 const bar = (label, v, chance, cls = '') => `<div class="hb"><span>${label}</span><span class="track">${v == null ? '' : `<i class="${cls}" style="width:${v * 100}%"></i>`}${chance ? `<u style="inset-inline-start:${chance * 100}%"></u>` : ''}</span><b>${pct(v)}</b></div>`;
 const when = s => new Date(s.timestamp).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'});
 const groupName = g => g === 'Rett' ? 'Rett' : 'Control';
+// Sessions saved before sound styles existed were all "clear", with full flutter if modulation was on.
+const depthOf = s => s.am_depth_percent ?? (s.am_enabled ? 100 : 0);
+const kindOf = s => (s.sound_style || 'clear') + depthOf(s);
+const kindName = k => (k.startsWith('soft') ? 'Softer' : 'Clear') + ({0: ', steady', 50: ', gentle flutter', 100: ', full flutter'})[k.replace(/\D/g, '')];
+const COMFORT = {comfortable: 'Comfortable', okay: 'Okay', uncomfortable: 'Uncomfortable', unsure: "Couldn't tell"};
 const INPUTS = {facilitator: 'Helper', touch: 'Touch', gaze: 'Gaze or pointer'};
 
 function results(s) {
@@ -550,15 +567,32 @@ function results(s) {
   ${count ? `<p class="dim">The dashed line is ${pct(chance)}, about what guessing would give.</p>
   <h2>What was answered</h2><p class="dim">If most answers fall in one column, that may be a habit of choosing one number, not hearing.</p>
   <div class="scroll"><table><thead><tr><th>Played</th>${ks.map(k => `<th>Said ${k}</th>`).join('')}<th>No answer</th></tr></thead><tbody>${ks.map(k => { const l = s.trials.filter(t => t.true_count === k); return `<tr><td>${sounds(k)}</td>${ks.map(j => `<td>${l.filter(t => t.response === j).length}</td>`).join('')}<td>${l.filter(t => t.response === 'no_response').length}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
+  <h2>How did the sounds seem to feel?</h2><p class="dim">Sounds used: ${kindName(kindOf(s)).toLowerCase()}. Go by what the listener showed or said.</p>
+  <div class="row" id="comfort">${Object.entries(COMFORT).map(([k, v]) => `<button data-c="${k}" aria-pressed="${s.comfort_rating === k}">${v}</button>`).join('')}</div>
   <p id="saveMsg" role="status" class="dim" style="margin-top:20px">${storeOK ? 'Saved in this browser, on this device.' : '<span class="warn">Not saved in this browser. Please export now.</span>'}</p>
   <div class="row"><button class="go" id="rCompare">Compare sessions</button><button id="rCsv">Export CSV</button><button id="rJson">Export JSON</button><button id="rNew">New session</button></div>`;
-  $('rCompare').onclick = () => compare(s.test_mode); $('rNew').onclick = () => show('setup');
+  $('comfort').onclick = e => {
+    const c = e.target.dataset.c; if (!c) return;
+    s.comfort_rating = s.comfort_rating === c ? null : c; store();
+    for (const b of $('comfort').children) b.setAttribute('aria-pressed', b.dataset.c === s.comfort_rating);
+  };
+  $('rCompare').onclick = () => compare(s.test_mode, kindOf(s)); $('rNew').onclick = () => show('setup');
   $('rCsv').onclick = () => exportCSV([s]); $('rJson').onclick = () => exportJSON([s]);
   show('results');
 }
 
-function compare(mode) {
-  const list = sessions.filter(s => s.test_mode === mode).reverse();
+function compare(mode, kind) {
+  const every = sessions.filter(s => s.test_mode === mode).reverse(), kinds = [...new Set(every.map(kindOf))];
+  if (!kinds.includes(kind)) kind = kinds[0]; // the most recent; different kinds of sound are never averaged together
+  const list = every.filter(s => kindOf(s) === kind);
+  // One row per kind of sound and group: each person's average first, then the group's.
+  const kindRows = kinds.flatMap(k => ['Control', 'Rett'].map(g => {
+    const l = every.filter(s => kindOf(s) === k && s.group === g), by = {};
+    if (!l.length) return '';
+    l.forEach(s => (by[s.participant_id.trim().toLowerCase()] ||= []).push(score(s).all));
+    const avg = mean(Object.values(by).map(v => mean(v.filter(x => x != null))).filter(v => v != null)), c = x => l.filter(s => s.comfort_rating === x).length;
+    return `<tr><td><b>${kindName(k)}</b></td><td>${groupName(g)}</td><td>${Object.keys(by).length}</td><td>${l.length}</td><td><b>${pct(avg)}</b></td><td>${c('comfortable')}</td><td>${c('okay')}</td><td>${c('uncomfortable')}</td></tr>`;
+  })).join('');
   const people = {Control: {}, Rett: {}};
   list.forEach(s => (people[s.group][s.participant_id.trim().toLowerCase()] ||= []).push(score(s)));
   // Average within each person first, so someone with many sessions does not dominate the group.
@@ -567,20 +601,24 @@ function compare(mode) {
   const has = {Control: num('Control'), Rett: num('Rett')};
   const pair = (label, f, chance) => `<h3 style="margin:18px 0 4px;font-size:17px">${label}</h3>${bar('Control', grp('Control', f), chance)}${bar('Rett', grp('Rett', f), chance, 'r')}`;
   const differs = (f, fmt = v => v) => new Set(list.map(s => String(fmt(s[f])))).size > 1;
-  const diff = [['num_trained_sounds', 'number of sounds'], ['stimulus_duration_s', 'sound length'], ['input_method', 'way of answering'], ['am_enabled', 'modulation'], ['feedback_shown', 'feedback'], ['master_volume_percent', 'volume']].filter(d => differs(d[0])).map(d => d[1]);
+  const diff = [['num_trained_sounds', 'number of sounds'], ['stimulus_duration_s', 'sound length'], ['input_method', 'way of answering'], ['feedback_shown', 'feedback'], ['master_volume_percent', 'volume']].filter(d => differs(d[0])).map(d => d[1]);
   const maxes = new Set(list.map(s => s.max_count)), chance = mode === 'count' && maxes.size === 1 ? 1 / [...maxes][0] : 0;
   $('compare').innerHTML = `<h1>Compare sessions</h1>
   <label style="display:block;max-width:360px;margin:18px 0"><b>Activity</b><select id="cMode"><option value="count">How many sounds</option><option value="identify">Which sounds</option></select></label>
+  ${kinds.length ? `<label style="display:block;max-width:360px;margin:18px 0"><b>Kind of sound</b><select id="cKind">${kinds.map(k => `<option value="${k}">${kindName(k)}</option>`).join('')}</select></label>` : ''}
   ${list.length ? `<p>${has.Control} ${has.Control === 1 ? 'person' : 'people'} in the Control group, ${has.Rett} in the Rett group.</p>
   ${pair('All questions', s => s.all, chance)}${[1, 2, 3].map(k => pair(sounds(k) + (k > 1 ? ' together' : ''), s => s.by[k - 1], chance)).join('')}
   <p class="dim" style="margin-top:16px">${chance ? `The dashed line is ${pct(chance)}, about what guessing would give. ` : ''}Each person counts once, using the average of their sessions. With this few people, a gap can easily be chance or practice, so treat it as a hint to explore. Answer times include the helper's time, so compare them only between people who answered the same way.</p>
   ${diff.length ? `<p class="warn">These sessions used different settings (${diff.join(', ')}), so the comparison may not be fair.</p>` : ''}
-  <h2>Every session</h2><div class="scroll"><table><thead><tr><th>Person</th><th>Group</th><th>When</th><th>Score</th><th>1</th><th>2</th><th>3</th><th>Answer time</th><th>Replays</th><th>Questions</th><th>Sounds</th><th>Answered by</th><th></th></tr></thead><tbody>
-  ${list.map(s => { const r = score(s); return `<tr><td><b>${esc(s.participant_id)}</b></td><td>${groupName(s.group)}</td><td>${esc(when(s))}</td><td><b>${pct(r.all)}</b></td>${r.by.map(v => `<td>${v == null ? '' : pct(v)}</td>`).join('')}<td>${secs(r.rt)}</td><td>${r.rep.toFixed(1)}</td><td>${s.trials.length}/${s.planned_trials}</td><td>${s.num_trained_sounds}</td><td>${INPUTS[s.input_method]}</td><td><div class="row" style="flex-wrap:nowrap"><button data-open="${s.session_id}">Open</button><button data-del="${s.session_id}">Delete</button></div></td></tr>`; }).join('')}</tbody></table></div>`
+  <h2>Which sounds suit each group?</h2><p class="dim">For the EEG step, look for sounds that are comfortable first and still score well above guessing. This can't show how strongly the brain responds: only EEG can.</p>
+  <div class="scroll"><table id="kindTable"><thead><tr><th>Kind of sound</th><th>Group</th><th>People</th><th>Sessions</th><th>Score</th><th>Comfortable</th><th>Okay</th><th>Uncomfortable</th></tr></thead><tbody>${kindRows}</tbody></table></div>
+  <h2>Every session with ${kindName(kind).toLowerCase()} sounds</h2><div class="scroll"><table><thead><tr><th>Person</th><th>Group</th><th>When</th><th>Score</th><th>1</th><th>2</th><th>3</th><th>Answer time</th><th>Replays</th><th>Questions</th><th>Sounds</th><th>Answered by</th><th>Felt</th><th></th></tr></thead><tbody>
+  ${list.map(s => { const r = score(s); return `<tr><td><b>${esc(s.participant_id)}</b></td><td>${groupName(s.group)}</td><td style="min-width:130px">${esc(when(s))}</td><td><b>${pct(r.all)}</b></td>${r.by.map(v => `<td>${v == null ? '' : pct(v)}</td>`).join('')}<td>${secs(r.rt)}</td><td>${r.rep.toFixed(1)}</td><td>${s.trials.length}/${s.planned_trials}</td><td>${s.num_trained_sounds}</td><td>${INPUTS[s.input_method]}</td><td>${COMFORT[s.comfort_rating] || ''}</td><td><div class="row" style="flex-wrap:nowrap"><button data-open="${s.session_id}">Open</button><button data-del="${s.session_id}">Delete</button></div></td></tr>`; }).join('')}</tbody></table></div>`
   : '<p>No sessions here yet. Finish a test and it will appear.</p>'}
   <p id="saveMsg" role="status" class="dim" style="margin-top:20px"></p>
   <div class="row"><button class="go" id="cNew">New session</button>${sessions.length ? '<button id="cCsv">Export all as CSV</button><button id="cJson">Export all as JSON</button><button id="cClear">Delete all sessions</button>' : ''}</div>`;
-  $('cMode').value = mode; $('cMode').onchange = e => compare(e.target.value);
+  $('cMode').value = mode; $('cMode').onchange = e => compare(e.target.value, kind);
+  if (kinds.length) { $('cKind').value = kind; $('cKind').onchange = e => compare(mode, e.target.value); }
   $('cNew').onclick = () => show('setup');
   if (sessions.length) {
     $('cCsv').onclick = () => exportCSV(sessions); $('cJson').onclick = () => exportJSON(sessions);
@@ -592,7 +630,7 @@ $('compare').addEventListener('click', e => {
   const o = e.target.dataset.open, d = e.target.dataset.del, s = sessions.find(x => x.session_id === (o || d));
   if (!s) return;
   if (o) results(s);
-  else ask(`Delete this session by ${s.participant_id}? This cannot be undone.`, () => { sessions = sessions.filter(x => x !== s); store(); compare(s.test_mode); });
+  else ask(`Delete this session by ${s.participant_id}? This cannot be undone.`, () => { sessions = sessions.filter(x => x !== s); store(); compare(s.test_mode, kindOf(s)); });
 });
 $('toCompare').onclick = () => compare($('mode').value);
 function ask(text, yes) {
@@ -604,6 +642,8 @@ $('askNo').onclick = () => $('askDlg').close();
 /* ---------- Export ---------- */
 const S_COLS = ['session_id', 'timestamp', 'participant_id', 'group', 'test_mode', 'input_method', 'num_trained_sounds', 'trained_frequencies_hz', 'am_enabled'];
 const T_COLS = ['trial_number', 'true_count', 'true_tone_indices', 'true_frequencies_hz', 'roving_gain_db', 'response', 'is_correct', 'partial_match_score', 'reaction_time_ms', 'replay_count', 'paused_ms'];
+const X_COLS = ['sound_style', 'am_depth_percent', 'fade_ms', 'comfort_rating'];
+const extra = s => ({sound_style: s.sound_style || 'clear', am_depth_percent: depthOf(s), fade_ms: s.fade_ms ?? 70, comfort_rating: s.comfort_rating});
 function cell(v) {
   if (v == null) return '';
   if (Array.isArray(v)) v = v.join('|');
@@ -611,10 +651,10 @@ function cell(v) {
   if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; // keeps spreadsheets from reading a name as a formula
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
-const toCSV = list => '\ufeff' + [[...S_COLS, ...T_COLS].join(','), ...list.flatMap(s => s.trials.map(t => [...S_COLS.map(c => cell(s[c])), ...T_COLS.map(c => cell(t[c]))].join(',')))].join('\r\n') + '\r\n';
+const toCSV = list => '\ufeff' + [[...S_COLS, ...T_COLS, ...X_COLS].join(','), ...list.flatMap(s => s.trials.map(t => [...S_COLS.map(c => cell(s[c])), ...T_COLS.map(c => cell(t[c])), ...X_COLS.map(c => cell(extra(s)[c]))].join(',')))].join('\r\n') + '\r\n';
 const stamp = l => { const d = new Date(), p = v => String(v).padStart(2, '0'); return `listening-${l.length === 1 ? l[0].session_id : 'all'}-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const exportCSV = l => save(stamp(l) + '.csv', toCSV(l), 'text/csv;charset=utf-8');
-const exportJSON = l => save(stamp(l) + '.json', JSON.stringify({app: 'listening-together', format_version: 1, exported_at: new Date().toISOString(), sessions: l}, null, 2), 'application/json');
+const exportJSON = l => save(stamp(l) + '.json', JSON.stringify({app: 'listening-together', format_version: 2, exported_at: new Date().toISOString(), sessions: l}, null, 2), 'application/json');
 // Inside Claude, files are saved through the page's downloads feature; as a local file, by the browser.
 const hosted = !!(window.claude && window.claude.use);
 let dl = null;
